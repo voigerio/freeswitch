@@ -900,6 +900,12 @@ void sofia_reg_check_expire(sofia_profile_t *profile, time_t now, int reboot)
 
 }
 
+/* A new registration gets its first OPTIONS ping within this many seconds,
+ * so its reachability is known right away instead of up to a full ping
+ * interval later. The small random spread stops a mass re-register (after a
+ * restart or network blip) from pinging every client in the same second. */
+#define SOFIA_REG_FIRST_PING_MAX_DELAY 10
+
 long sofia_reg_uniform_distribution(int max)
 {
 /*
@@ -2073,6 +2079,12 @@ uint8_t sofia_reg_handle_register_token(nua_t *nua, sofia_profile_t *profile, nu
 
 
 		if (!update_registration) {
+			int first_ping_max_delay = ping_interval ? ping_interval : profile->iping_seconds;
+
+			if (first_ping_max_delay > SOFIA_REG_FIRST_PING_MAX_DELAY) {
+				first_ping_max_delay = SOFIA_REG_FIRST_PING_MAX_DELAY;
+			}
+
 			sql = switch_mprintf("insert into sip_registrations "
 					"(call_id,sip_user,sip_host,presence_hosts,contact,status,rpid,expires,"
 					"user_agent,server_user,server_host,profile_name,hostname,network_ip,network_port,sip_username,sip_realm,sip_instance,"
@@ -2082,7 +2094,7 @@ uint8_t sofia_reg_handle_register_token(nua_t *nua, sofia_profile_t *profile, nu
 					contact_str, reg_desc, rpid, (long) reg_time + (long) exptime + profile->sip_expires_late_margin,
 					agent, from_user, guess_ip4, profile->name, mod_sofia_globals.hostname, network_ip, network_port_c, username, realm, sip_instance,
 								 mwi_user, mwi_host, guess_ip4, mod_sofia_globals.hostname, sub_host, "Reachable", 0,
-								 (long) switch_epoch_time_now(NULL) + sofia_reg_uniform_distribution(ping_interval ? ping_interval : profile->iping_seconds),
+								 (long) switch_epoch_time_now(NULL) + sofia_reg_uniform_distribution(first_ping_max_delay),
 								 force_ping, ping_interval);
 		} else {
 			sql = switch_mprintf("update sip_registrations set call_id='%q',"
